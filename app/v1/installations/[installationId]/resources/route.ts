@@ -1,0 +1,62 @@
+import { NextResponse } from "next/server";
+import { integrationStore } from "@/lib/integrationStore";
+import { requireVercelAuth } from "@/lib/vercelAuth";
+
+export const runtime = "nodejs";
+
+type RouteContext = { params: Promise<{ installationId: string }> };
+
+function extractString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+export async function POST(request: Request, context: RouteContext) {
+  const maybeAuth = requireVercelAuth(request);
+  if (maybeAuth) return maybeAuth;
+
+  const { installationId } = await context.params;
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const b = body as Record<string, unknown>;
+
+  // Vercel can include different fields depending on the flow (Dashboard vs Deploy Button).
+  const resourceId =
+    extractString(b.resourceId) ||
+    extractString(b.resource_id) ||
+    extractString(b.id) ||
+    `res_${Math.random().toString(16).slice(2)}`;
+
+  const name =
+    extractString(b.name) ||
+    (typeof b.resource === "object" && b.resource
+      ? extractString((b.resource as Record<string, unknown>).name)
+      : null) ||
+    `Resource ${resourceId.slice(-6)}`;
+
+  const record = integrationStore.upsertResource(installationId, resourceId, {
+    name,
+    raw: body,
+  });
+
+  console.log("[test-integration] resource provisioned", {
+    installationId,
+    resourceId: record.resourceId,
+    name: record.name,
+  });
+
+  // Minimal response. Real integrations should include secrets + billing plan details as needed.
+  return NextResponse.json(
+    {
+      id: record.resourceId,
+      name: record.name,
+      status: "ready",
+      secrets: [],
+    },
+    { status: 200 }
+  );
+}
+
+

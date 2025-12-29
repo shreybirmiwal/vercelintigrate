@@ -3,15 +3,20 @@ export default function Home() {
     <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
       <main className="w-full max-w-2xl px-6 py-16 text-zinc-900 dark:text-zinc-50">
         <h1 className="text-3xl font-semibold tracking-tight">
-          Test Vercel Marketplace Integration
+          Test Vercel Marketplace Integration (Native)
         </h1>
         <p className="mt-3 text-zinc-600 dark:text-zinc-400">
-          This app implements a minimal Marketplace install callback at{" "}
+          This app implements the minimal <strong>native Marketplace API</strong>{" "}
+          partner endpoints Vercel calls during install + provisioning:{" "}
           <code className="rounded bg-black/5 px-1.5 py-0.5 dark:bg-white/10">
-            /callback
+            /v1/installations/:installationId
           </code>
-          . On successful install it server-logs that you&apos;re connected and
-          logs your Vercel projects.
+          {" "}
+          and{" "}
+          <code className="rounded bg-black/5 px-1.5 py-0.5 dark:bg-white/10">
+            /v1/installations/:installationId/resources
+          </code>
+          .
         </p>
 
         <div className="mt-8 space-y-3 rounded-xl border border-black/10 bg-white p-5 dark:border-white/15 dark:bg-black">
@@ -19,24 +24,20 @@ export default function Home() {
           <ol className="list-decimal space-y-2 pl-5 text-zinc-700 dark:text-zinc-300">
             <li>Create a Marketplace Integration in the Vercel Integrations Console.</li>
             <li>
-              Set Redirect Login URL to{" "}
+              Set Base URL to{" "}
               <code className="rounded bg-black/5 px-1.5 py-0.5 dark:bg-white/10">
-                https://&lt;your-app&gt;/callback
+                https://&lt;your-app&gt;
               </code>
               .
             </li>
             <li>
-              Add env vars{" "}
-              <code className="rounded bg-black/5 px-1.5 py-0.5 dark:bg-white/10">
-                INTEGRATION_CLIENT_ID
-              </code>{" "}
-              and{" "}
-              <code className="rounded bg-black/5 px-1.5 py-0.5 dark:bg-white/10">
-                INTEGRATION_CLIENT_SECRET
-              </code>{" "}
-              to this project.
+              Install the integration (“Add Integration”) and watch your logs for:
+              <span className="font-medium"> installation upserted</span>.
             </li>
-            <li>Install the integration (“Add Integration”) and watch the logs.</li>
+            <li>
+              Add a project/resource to the integration and watch logs for:
+              <span className="font-medium"> resource provisioned</span>.
+            </li>
           </ol>
         </div>
 

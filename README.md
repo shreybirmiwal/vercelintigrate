@@ -1,10 +1,10 @@
-# Test Vercel Marketplace Integration (minimal)
+# Test Vercel Marketplace Integration (native, minimal)
 
-This is a tiny **Vercel Marketplace Integration** callback demo. When someone installs it, the callback:
+This is a tiny **Vercel Marketplace Integration** demo implementing the **native Marketplace API** partner endpoints. When someone installs it, Vercel calls:
 
-- Logs **connected**
-- Logs the installer’s **Vercel projects**
-- Redirects the browser to `/connected`
+- `GET /v1/installations/:installationId` (existence check)
+- `PUT /v1/installations/:installationId` (create/update installation)
+- `POST /v1/installations/:installationId/resources` (provision a resource when user connects a project)
 
 References:
 
@@ -13,8 +13,9 @@ References:
 
 ## What’s implemented
 
-- `GET /callback`: exchanges the `code` for an access token, then calls Vercel “list projects”, then `console.log`s.
-- `GET /connected`: simple confirmation page.
+- `GET /v1/installations/:installationId`: returns 404 if the installation is not stored.
+- `PUT /v1/installations/:installationId`: stores the installation payload (including `credentials.access_token` if present) and logs basic info. If a token is present, it attempts to call Vercel “list projects” and logs the count.
+- `POST /v1/installations/:installationId/resources`: stores + logs resource provisioning requests and returns a minimal “ready” response.
 
 ## Local dev (optional)
 
@@ -24,10 +25,7 @@ References:
 npm install
 ```
 
-2. Create `.env.local` (copy from `env.example`) and fill in:
-
-- `INTEGRATION_CLIENT_ID`
-- `INTEGRATION_CLIENT_SECRET`
+2. Create `.env.local` (copy from `env.example`) if you want to require auth headers during testing.
 
 3. Run:
 
@@ -35,19 +33,13 @@ npm install
 npm run dev
 ```
 
-If you want to test installs locally, expose your machine with something like ngrok and set the Integration redirect URL to `https://<your-ngrok-domain>/callback`.
+If you want to test installs locally, expose your machine with something like ngrok and set the Integration Base URL to `https://<your-ngrok-domain>`.
 
 ## Recommended: deploy to Vercel (easiest)
 
 1. Deploy this repo to Vercel so you get a public URL.
 2. Create a **Marketplace Integration** in the Vercel Integrations Console and copy:
-   - Client ID
-   - Client Secret
-3. In your Vercel project, set env vars:
-   - `INTEGRATION_CLIENT_ID`
-   - `INTEGRATION_CLIENT_SECRET`
-4. In the Integration’s Marketplace settings set:
+3. In the Integration’s Marketplace settings set:
    - Base URL: `https://<your-deployed-app>`
-   - Redirect Login URL: `https://<your-deployed-app>/callback`
-5. Install the integration (“Add Integration”) and then check your Vercel deployment logs:
-   - You should see `[test-integration] connected` and `[test-integration] projects`.
+4. Install the integration (“Add Integration”) and then check your Vercel deployment logs:
+   - You should see `[test-integration] installation upserted` and (optionally) `projectCount`.
