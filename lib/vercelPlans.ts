@@ -11,14 +11,13 @@ export type VercelBillingPlan = {
   effectiveDate?: string;
 };
 
-// Billing plan that matches Vercel's expected schema.
-// Keep this simple for the test integration.
+// Minimal demo plan used by the Marketplace API "plans" endpoints and the
+// provisioning response shape.
 export const FREE_PLAN: VercelBillingPlan = {
   id: "morph_free",
   type: "subscription",
   name: "Free",
-  description:
-    "Free plan for testing the Vercel Marketplace integration flow.",
+  description: "Free plan for testing the Vercel Marketplace integration flow.",
   scope: "resource",
   paymentMethodRequired: false,
   cost: "Free",
