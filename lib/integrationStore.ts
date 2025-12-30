@@ -133,6 +133,16 @@ export const integrationStore = {
     return record;
   },
 
+  deleteResource(installationId: string, resourceId: string): boolean {
+    const store = getGlobalStore();
+    const resources = store.resourcesByInstallation.get(installationId);
+    if (!resources) return false;
+    const existed = resources.delete(resourceId);
+    // Clean up empty map to keep memory tidy.
+    if (resources.size === 0) store.resourcesByInstallation.delete(installationId);
+    return existed;
+  },
+
   // --- Events ---
   addEvent(event: Omit<StoredEvent, "id" | "at"> & { at?: string }): StoredEvent {
     const store = getGlobalStore();

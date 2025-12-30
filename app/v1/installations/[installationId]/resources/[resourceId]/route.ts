@@ -28,4 +28,31 @@ export const GET = withRouteLogging<RouteContext>(routeLabel, async (request, co
   return NextResponse.json(resource.raw, { status: 200 });
 });
 
+/**
+ * DELETE /v1/installations/{installationId}/resources/{resourceId}
+ * Vercel calls this on deprovisioning.
+ */
+export const DELETE = withRouteLogging<RouteContext>(
+  routeLabel,
+  async (request: Request, context: RouteContext) => {
+    const maybeAuth = requireVercelAuth(request);
+    if (maybeAuth) return maybeAuth;
+
+    const { installationId, resourceId } = await context.params;
+    const existed = integrationStore.deleteResource(installationId, resourceId);
+    if (!existed) {
+      return NextResponse.json({ error: "Resource not found" }, { status: 404 });
+    }
+
+    integrationStore.addEvent({
+      type: "resource.deleted",
+      installationId,
+      resourceId,
+      message: "Resource deleted",
+    });
+
+    return new NextResponse(null, { status: 204 });
+  }
+);
+
 
