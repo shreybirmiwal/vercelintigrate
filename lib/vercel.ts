@@ -12,6 +12,12 @@ export type VercelTeam = {
   name?: string;
 };
 
+export type VercelScopeError = {
+  stage: "listProjects" | "listTeams";
+  teamId: string | null;
+  error: string;
+};
+
 function isNotNull<T>(value: T | null): value is T {
   return value !== null;
 }
@@ -129,15 +135,20 @@ export async function listProjects(opts: {
 export async function listProjectsAcrossScopes(opts: {
   accessToken: string;
   preferredTeamId?: string | null;
-}): Promise<{ projects: VercelProject[]; teamIdsTried: Array<string | null> }> {
+}): Promise<{ projects: VercelProject[]; teamIdsTried: Array<string | null>; errors: VercelScopeError[] }> {
   const seen = new Map<string, VercelProject>();
   const teamIdsTried: Array<string | null> = [];
+  const errors: VercelScopeError[] = [];
 
   async function addFrom(teamId: string | null) {
     teamIdsTried.push(teamId);
-    const projects = await listProjects({ accessToken: opts.accessToken, teamId });
-    for (const p of projects) {
-      if (!seen.has(p.id)) seen.set(p.id, p);
+    try {
+      const projects = await listProjects({ accessToken: opts.accessToken, teamId });
+      for (const p of projects) {
+        if (!seen.has(p.id)) seen.set(p.id, p);
+      }
+    } catch (err) {
+      errors.push({ stage: "listProjects", teamId, error: String(err) });
     }
   }
 
@@ -150,14 +161,20 @@ export async function listProjectsAcrossScopes(opts: {
   await addFrom(null);
 
   // And any teams accessible to this token
-  const teams = await listTeams({ accessToken: opts.accessToken });
+  let teams: VercelTeam[] = [];
+  try {
+    teams = await listTeams({ accessToken: opts.accessToken });
+  } catch (err) {
+    errors.push({ stage: "listTeams", teamId: null, error: String(err) });
+  }
+
   for (const t of teams) {
     if (t.id && t.id !== opts.preferredTeamId) {
       await addFrom(t.id);
     }
   }
 
-  return { projects: Array.from(seen.values()), teamIdsTried };
+  return { projects: Array.from(seen.values()), teamIdsTried, errors };
 }
 
 

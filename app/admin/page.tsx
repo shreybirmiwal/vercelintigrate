@@ -14,6 +14,8 @@ export default async function AdminPage() {
     "use server";
 
     const installationId = String(formData.get("installationId") ?? "");
+    console.log(`[test-integration] ACTION syncProjectsAndBypassAction clicked inst=${installationId}`);
+
     const installation = integrationStore.getInstallation(installationId);
     if (!installation?.accessToken) {
       integrationStore.addEvent({
@@ -32,7 +34,7 @@ export default async function AdminPage() {
 
     let projectsCount = 0;
     try {
-      const { projects, teamIdsTried } = await listProjectsAcrossScopes({
+      const { projects, teamIdsTried, errors } = await listProjectsAcrossScopes({
         accessToken: installation.accessToken,
         preferredTeamId: installation.teamId ?? null,
       });
@@ -42,8 +44,17 @@ export default async function AdminPage() {
         type: "sync.projects_listed",
         installationId,
         message: `Found ${projects.length} projects`,
-        data: { teamIdsTried, count: projects.length },
+        data: { teamIdsTried, count: projects.length, errors },
       });
+
+      if (errors.length) {
+        integrationStore.addEvent({
+          type: "sync.warnings",
+          installationId,
+          message: `Some scopes failed (${errors.length})`,
+          data: { errors },
+        });
+      }
 
       for (const p of projects) {
         const resourceId = `morph-${p.id}`;
@@ -115,11 +126,12 @@ export default async function AdminPage() {
         }
       }
     } catch (err) {
+      const errStr = String(err);
       integrationStore.addEvent({
         type: "sync.failed",
         installationId,
-        message: "Sync projects failed",
-        data: { error: String(err) },
+        message: `Sync projects failed: ${errStr.slice(0, 160)}`,
+        data: { error: errStr },
       });
       return;
     }
@@ -133,6 +145,12 @@ export default async function AdminPage() {
 
   const installations = integrationStore.listInstallations();
   const events = integrationStore.listEvents(100);
+
+  function lastSyncError(installationId: string) {
+    const e = events.find((ev) => ev.installationId === installationId && ev.type === "sync.failed");
+    const data = (e?.data as { error?: unknown } | undefined) ?? {};
+    return typeof data.error === "string" ? data.error : null;
+  }
 
   return (
     <div className="min-h-screen bg-zinc-50 px-6 py-10 font-sans text-zinc-900 dark:bg-black dark:text-zinc-50">
@@ -181,6 +199,15 @@ export default async function AdminPage() {
                       Sync projects & generate bypass tokens
                     </button>
                   </form>
+
+                  {lastSyncError(inst.installationId) ? (
+                    <div className="mt-2 rounded-lg bg-red-50 p-3 text-xs text-red-800 dark:bg-red-950/30 dark:text-red-200">
+                      <div className="font-medium">Last sync error</div>
+                      <pre className="mt-2 overflow-auto whitespace-pre-wrap break-words">
+                        {lastSyncError(inst.installationId)}
+                      </pre>
+                    </div>
+                  ) : null}
 
                   <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
                     <div className="text-xs text-zinc-600 dark:text-zinc-400">
