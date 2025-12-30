@@ -158,6 +158,19 @@ export const integrationStore = {
       ...event,
     };
 
+    // Emit a minimal log line so developers can see important events in the terminal.
+    // Intentionally avoids printing large payloads (and avoids secrets).
+    try {
+      const ids = `${record.installationId ? ` inst=${record.installationId}` : ""}${
+        record.resourceId ? ` res=${record.resourceId}` : ""
+      }`;
+      console.log(
+        `[test-integration] EVENT ${record.type}${ids}${record.message ? ` - ${record.message}` : ""}`
+      );
+    } catch {
+      // ignore logging failures
+    }
+
     store.events.unshift(record);
     // cap to keep memory bounded in dev
     if (store.events.length > 200) store.events.length = 200;

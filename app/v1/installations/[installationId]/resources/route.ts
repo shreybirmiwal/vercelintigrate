@@ -105,7 +105,7 @@ export const POST = withRouteLogging<RouteContext>(
         });
 
         integrationStore.addEvent({
-          type: "bypass.generated",
+          type: "bypass.gen",
           installationId,
           resourceId,
           message: `Generated protection bypass (${result.scope ?? "unknown-scope"})`,
@@ -118,7 +118,7 @@ export const POST = withRouteLogging<RouteContext>(
         });
       } else {
         integrationStore.addEvent({
-          type: "bypass.generated_empty",
+          type: "bypass.gen_empty",
           installationId,
           resourceId,
           message: "No protection bypass returned",
@@ -127,7 +127,7 @@ export const POST = withRouteLogging<RouteContext>(
       }
     } catch (err) {
       integrationStore.addEvent({
-        type: "bypass.generate_failed",
+        type: "bypass.gen_failed",
         installationId,
         resourceId,
         message: "Generate bypass failed",

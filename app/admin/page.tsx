@@ -1,5 +1,7 @@
 import { integrationStore } from "@/lib/integrationStore";
 
+export const dynamic = "force-dynamic";
+
 function maskToken(token: string) {
   if (token.length <= 10) return "********";
   return `${token.slice(0, 6)}…${token.slice(-4)}`;
@@ -87,6 +89,12 @@ export default async function AdminPage() {
                                   {r.protectionBypass.scope
                                     ? ` · ${r.protectionBypass.scope}`
                                     : ""}
+                                </div>
+                                <div className="mt-2">
+                                  <span className="text-zinc-500 dark:text-zinc-400">secret:</span>{" "}
+                                  <code className="break-all rounded bg-black/10 px-1 py-0.5 font-mono text-[11px] dark:bg-white/10">
+                                    {r.protectionBypass.secret}
+                                  </code>
                                 </div>
                                 <div className="mt-1 text-zinc-500 dark:text-zinc-400">
                                   generatedAt: {r.protectionBypass.generatedAt}

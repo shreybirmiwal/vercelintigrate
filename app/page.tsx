@@ -1,4 +1,16 @@
-export default function Home() {
+import { integrationStore } from "@/lib/integrationStore";
+
+export const dynamic = "force-dynamic";
+
+function maskToken(token: string) {
+  if (token.length <= 10) return "********";
+  return `${token.slice(0, 6)}…${token.slice(-4)}`;
+}
+
+export default async function Home() {
+  const installations = integrationStore.listInstallations();
+  const events = integrationStore.listEvents(50);
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
       <main className="w-full max-w-2xl px-6 py-16 text-zinc-900 dark:text-zinc-50">
@@ -66,6 +78,114 @@ export default function Home() {
             Vercel example repo
           </a>
         </div>
+
+        <section className="mt-10 rounded-xl border border-black/10 bg-white p-5 dark:border-white/15 dark:bg-black">
+          <h2 className="text-lg font-medium">In-memory dashboard</h2>
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            Live state from this dev server process.
+          </p>
+
+          <div className="mt-4 space-y-3">
+            {installations.length === 0 ? (
+              <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                No installations stored yet.
+              </p>
+            ) : (
+              installations.map((inst) => (
+                <details
+                  key={inst.installationId}
+                  className="rounded-lg border border-black/10 p-3 dark:border-white/15"
+                >
+                  <summary className="cursor-pointer text-sm font-medium">
+                    {inst.installationId}{" "}
+                    <span className="ml-2 font-normal text-zinc-500 dark:text-zinc-400">
+                      teamId={inst.teamId ?? "null"} token={inst.accessToken ? "yes" : "no"}
+                    </span>
+                  </summary>
+
+                  <div className="mt-3">
+                    <h3 className="text-sm font-medium">Resources</h3>
+                    <div className="mt-2 space-y-2">
+                      {integrationStore.listResources(inst.installationId).length === 0 ? (
+                        <p className="text-sm text-zinc-600 dark:text-zinc-400">No resources yet.</p>
+                      ) : (
+                        integrationStore.listResources(inst.installationId).map((r) => (
+                          <details
+                            key={r.resourceId}
+                            className="rounded-lg border border-black/10 p-3 dark:border-white/15"
+                          >
+                            <summary className="cursor-pointer text-sm font-medium">
+                              {r.name ?? r.resourceId}{" "}
+                              <span className="ml-2 font-normal text-zinc-500 dark:text-zinc-400">
+                                resourceId={r.resourceId} projectId={r.projectId ?? "?"}
+                              </span>
+                            </summary>
+                            {r.protectionBypass?.secret ? (
+                              <div className="mt-3 rounded-lg bg-black/5 p-3 text-xs text-zinc-700 dark:bg-white/10 dark:text-zinc-200">
+                                <div>
+                                  protectionBypass: {maskToken(r.protectionBypass.secret)}
+                                  {r.protectionBypass.scope
+                                    ? ` · ${r.protectionBypass.scope}`
+                                    : ""}
+                                </div>
+                                <div className="mt-2">
+                                  <span className="text-zinc-500 dark:text-zinc-400">secret:</span>{" "}
+                                  <code className="break-all rounded bg-black/10 px-1 py-0.5 font-mono text-[11px] dark:bg-white/10">
+                                    {r.protectionBypass.secret}
+                                  </code>
+                                </div>
+                                <div className="mt-1 text-zinc-500 dark:text-zinc-400">
+                                  generatedAt: {r.protectionBypass.generatedAt}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
+                                protectionBypass: (not generated yet)
+                              </div>
+                            )}
+                          </details>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </details>
+              ))
+            )}
+          </div>
+
+          <div className="mt-6">
+            <h3 className="text-sm font-medium">Events</h3>
+            <div className="mt-2 space-y-2">
+              {events.length === 0 ? (
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">No events yet.</p>
+              ) : (
+                events.map((e) => (
+                  <details
+                    key={e.id}
+                    className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/15"
+                  >
+                    <summary className="cursor-pointer">
+                      <span className="font-medium">{e.type}</span>{" "}
+                      <span className="text-zinc-500 dark:text-zinc-400">
+                        {e.at}
+                        {e.installationId ? ` · ${e.installationId}` : ""}
+                        {e.resourceId ? ` · ${e.resourceId}` : ""}
+                      </span>
+                      {e.message ? (
+                        <span className="ml-2 text-zinc-700 dark:text-zinc-200">{e.message}</span>
+                      ) : null}
+                    </summary>
+                    {typeof e.data !== "undefined" ? (
+                      <pre className="mt-3 overflow-auto rounded-lg bg-black/5 p-3 text-xs dark:bg-white/10">
+                        {JSON.stringify(e.data, null, 2)}
+                      </pre>
+                    ) : null}
+                  </details>
+                ))
+              )}
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   );
