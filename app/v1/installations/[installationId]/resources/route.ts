@@ -18,6 +18,26 @@ function getObj(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
+function decodeJwtPayloadNoVerify(authHeader: string | null): Record<string, unknown> | null {
+  if (!authHeader) return null;
+  const m = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!m) return null;
+  const token = m[1];
+  const parts = token.split(".");
+  if (parts.length < 2) return null;
+
+  const base64url = parts[1];
+  const base64 = base64url.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+
+  try {
+    const json = JSON.parse(Buffer.from(padded, "base64").toString("utf8")) as unknown;
+    return json && typeof json === "object" ? (json as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 function maskToken(token: string) {
   if (token.length <= 10) return "********";
   return `${token.slice(0, 6)}…${token.slice(-4)}`;
@@ -42,6 +62,14 @@ export const POST = withRouteLogging<RouteContext>(
   const b = body as Record<string, unknown>;
   const resourceObj = getObj(b.resource);
   const projectObj = getObj(b.project) ?? getObj(resourceObj?.project);
+  const metadataObj = getObj(b.metadata);
+
+  // Derive account/team context from the Vercel JWT when the installation record is missing it.
+  const jwtPayload = decodeJwtPayloadNoVerify(request.headers.get("authorization"));
+  const accountIdFromJwt =
+    extractString(jwtPayload?.account_id) || extractString(jwtPayload?.accountId) || null;
+  const teamIdForVercel =
+    installation?.teamId || (accountIdFromJwt?.startsWith("team_") ? accountIdFromJwt : null);
 
   // Vercel can include different fields depending on the flow (Dashboard vs Deploy Button).
   const resourceId =
@@ -55,7 +83,15 @@ export const POST = withRouteLogging<RouteContext>(
     extractString(resourceObj?.name) ||
     `Resource ${resourceId.slice(-6)}`;
 
+  // Known-good shape from Marketplace: metadata.projectId
+  const projectIdFromMetadata =
+    extractString(metadataObj?.projectId) || extractString(metadataObj?.project_id) || null;
+
+  const projectNameFromMetadata =
+    extractString(metadataObj?.projectName) || extractString(metadataObj?.project_name) || null;
+
   const projectIdFromPayload =
+    projectIdFromMetadata ||
     extractString(b.projectId) ||
     extractString(b.project_id) ||
     extractString(resourceObj?.projectId) ||
@@ -70,15 +106,23 @@ export const POST = withRouteLogging<RouteContext>(
   // If the payload doesn't include a projectId (common for some Marketplace flows),
   // try to resolve it via the Vercel API using the project name (resource name often matches).
   let resolvedProjectId = projectIdFromPayload;
-  let resolvedVia: "payload" | "getProject" | "listProjects" | "name_fallback" | null = resolvedProjectId
-    ? "payload"
+  let resolvedVia:
+    | "metadata"
+    | "payload"
+    | "getProject"
+    | "listProjects"
+    | "name_fallback"
+    | null = resolvedProjectId
+    ? projectIdFromMetadata
+      ? "metadata"
+      : "payload"
     : null;
 
   if (!resolvedProjectId && installation?.accessToken && name) {
     try {
       const direct = await getProjectByIdOrName({
         accessToken: installation.accessToken,
-        teamId: installation.teamId ?? null,
+        teamId: teamIdForVercel,
         projectIdOrName: name,
       });
       if (direct?.id) {
@@ -100,7 +144,7 @@ export const POST = withRouteLogging<RouteContext>(
     try {
       const projects = await listProjects({
         accessToken: installation.accessToken,
-        teamId: installation.teamId ?? null,
+        teamId: teamIdForVercel,
       });
       const match = projects.find((p) => p.name === name);
       if (match?.id) {
@@ -145,12 +189,29 @@ export const POST = withRouteLogging<RouteContext>(
     message: `Resource provisioned: ${record.name ?? record.resourceId}`,
     data: {
       projectId: projectKey,
+      projectIdFromMetadata,
       projectIdFromPayload,
       resolvedVia,
+      teamId: teamIdForVercel,
       productId,
       payloadKeys: Object.keys(b).sort(),
     },
   });
+
+  // If we derived a team id from JWT and the installation record doesn't have it, persist it.
+  if (!installation?.teamId && teamIdForVercel && installation) {
+    integrationStore.upsertInstallation(installationId, {
+      teamId: teamIdForVercel,
+      configurationId: installation.configurationId ?? null,
+      accessToken: installation.accessToken ?? null,
+      billingPlan: installation.billingPlan,
+      raw: installation.raw,
+    });
+  }
+
+  let bypassSecret: string | null = hasBypassForSameProject
+    ? existing?.protectionBypass?.secret ?? null
+    : null;
 
   // Auto-generate a protection bypass token once we know which project this resource is connected to.
   if (!hasBypassForSameProject && installation?.accessToken && projectKey) {
@@ -158,10 +219,11 @@ export const POST = withRouteLogging<RouteContext>(
       const result = await generateProtectionBypass({
         accessToken: installation.accessToken,
         projectId: projectKey,
-        teamId: installation.teamId ?? null,
+        teamId: teamIdForVercel,
       });
 
       if (result?.secret) {
+        bypassSecret = result.secret;
         integrationStore.upsertResource(installationId, resourceId, {
           name,
           projectId: projectKey,
@@ -206,7 +268,7 @@ export const POST = withRouteLogging<RouteContext>(
         data: {
           projectId: projectKey,
           resolvedVia,
-          teamId: installation?.teamId ?? null,
+          teamId: teamIdForVercel,
           error: String(err),
         },
       });
@@ -219,6 +281,7 @@ export const POST = withRouteLogging<RouteContext>(
       message: "Bypass generation skipped",
       data: {
         hasAccessToken: Boolean(installation?.accessToken),
+        teamId: teamIdForVercel,
         projectIdFromPayload,
         resolvedProjectId,
         resolvedVia,
@@ -230,6 +293,17 @@ export const POST = withRouteLogging<RouteContext>(
 
   const metadata = (b.metadata ?? null) as unknown;
 
+  const metadataOut = {
+    ...(metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>) : {}),
+    projectId: projectIdFromMetadata ?? projectIdFromPayload ?? "",
+    projectName: projectNameFromMetadata ?? name,
+  };
+
+  const secrets: Array<{ name: string; value: string }> = [];
+  if (bypassSecret) {
+    secrets.push({ name: "VERCEL_AUTOMATION_BYPASS_SECRET", value: bypassSecret });
+  }
+
   // Return a Vercel-shaped provisioning response.
   // (Vercel may validate billingPlan + secrets in Marketplace flows.)
   return NextResponse.json(
@@ -239,8 +313,8 @@ export const POST = withRouteLogging<RouteContext>(
       billingPlan: FREE_PLAN,
       name: record.name,
       status: "ready",
-      ...(metadata && typeof metadata === "object" ? { metadata } : {}),
-      secrets: [],
+      metadata: metadataOut,
+      secrets,
     },
     { status: 201 }
   );
