@@ -3,20 +3,11 @@ type BypassEntry = {
   createdAt?: number;
 };
 
-export async function generateProtectionBypass(opts: {
-  accessToken: string;
-  projectId: string;
-  teamId?: string | null;
-}): Promise<{ secret: string; scope?: string; createdAt?: number } | null> {
-  const url = new URL(
-    `https://api.vercel.com/v9/projects/${encodeURIComponent(opts.projectId)}/protection-bypass`
-  );
-  if (opts.teamId) url.searchParams.set("teamId", opts.teamId);
-
+async function postGenerate(url: URL, accessToken: string): Promise<{ ok: boolean; status: number; statusText: string; text: string }> {
   const res = await fetch(url, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${opts.accessToken}`,
+      authorization: `Bearer ${accessToken}`,
       accept: "application/json",
       "content-type": "application/json",
     },
@@ -24,8 +15,39 @@ export async function generateProtectionBypass(opts: {
   });
 
   const text = await res.text();
-  if (!res.ok) {
-    throw new Error(`Generate protection bypass failed: ${res.status} ${res.statusText} ${text}`);
+  return { ok: res.ok, status: res.status, statusText: res.statusText, text };
+}
+
+export async function generateProtectionBypass(opts: {
+  accessToken: string;
+  projectId: string;
+  teamId?: string | null;
+}): Promise<{ secret: string; scope?: string; createdAt?: number } | null> {
+  const basePaths = ["v9", "v10", "v1"];
+  const attempted: string[] = [];
+  let text: string | null = null;
+
+  for (const v of basePaths) {
+    const url = new URL(
+      `https://api.vercel.com/${v}/projects/${encodeURIComponent(opts.projectId)}/protection-bypass`
+    );
+    if (opts.teamId) url.searchParams.set("teamId", opts.teamId);
+    attempted.push(url.toString());
+
+    const res = await postGenerate(url, opts.accessToken);
+    if (res.ok) {
+      text = res.text;
+      break;
+    }
+
+    // If not found, try other API versions.
+    if (res.status === 404) continue;
+
+    throw new Error(`Generate protection bypass failed: ${res.status} ${res.statusText} ${res.text}`);
+  }
+
+  if (!text) {
+    throw new Error(`Generate protection bypass failed: 404 Not Found (tried: ${attempted.join(", ")})`);
   }
 
   const json = JSON.parse(text) as { protectionBypass?: Record<string, BypassEntry> };
