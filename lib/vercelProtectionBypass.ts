@@ -1,21 +1,20 @@
+import { Vercel } from "@vercel/sdk";
+
 type BypassEntry = {
-  scope?: string;
   createdAt?: number;
+  scope?: "automation-bypass" | "integration-automation-bypass" | string;
 };
 
-async function postGenerate(url: URL, accessToken: string): Promise<{ ok: boolean; status: number; statusText: string; text: string }> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-      accept: "application/json",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ generate: {} }),
-  });
+function pickBestBypassSecret(entries: Record<string, BypassEntry>): string | null {
+  const list = Object.entries(entries);
+  if (list.length === 0) return null;
 
-  const text = await res.text();
-  return { ok: res.ok, status: res.status, statusText: res.statusText, text };
+  // Newest first
+  list.sort((a, b) => (b[1].createdAt ?? 0) - (a[1].createdAt ?? 0));
+
+  // Prefer integration automation
+  const bestIntegration = list.find(([, e]) => e.scope === "integration-automation-bypass");
+  return bestIntegration?.[0] ?? list[0]?.[0] ?? null;
 }
 
 export async function generateProtectionBypass(opts: {
@@ -23,70 +22,20 @@ export async function generateProtectionBypass(opts: {
   projectId: string;
   teamId?: string | null;
 }): Promise<{ secret: string; scope?: string; createdAt?: number } | null> {
-  const basePaths = ["v9", "v10", "v1"];
-  const attempted: string[] = [];
-  let text: string | null = null;
+  const vercel = new Vercel({ bearerToken: opts.accessToken });
 
-  for (const v of basePaths) {
-    const url = new URL(
-      `https://api.vercel.com/${v}/projects/${encodeURIComponent(opts.projectId)}/protection-bypass`
-    );
-    if (opts.teamId) url.searchParams.set("teamId", opts.teamId);
-    attempted.push(url.toString());
+  const resp = await vercel.projects.updateProjectProtectionBypass({
+    idOrName: opts.projectId,
+    ...(opts.teamId ? { teamId: opts.teamId } : {}),
+    requestBody: { generate: {} },
+  } as any);
 
-    const res = await postGenerate(url, opts.accessToken);
-    if (res.ok) {
-      text = res.text;
-      break;
-    }
+  const bypassEntries = ((resp as any)?.protectionBypass ?? {}) as Record<string, BypassEntry>;
+  const secret = pickBestBypassSecret(bypassEntries);
+  if (!secret) return null;
 
-    // If not found, try other API versions.
-    if (res.status === 404) continue;
-
-    throw new Error(`Generate protection bypass failed: ${res.status} ${res.statusText} ${res.text}`);
-  }
-
-  if (!text) {
-    throw new Error(`Generate protection bypass failed: 404 Not Found (tried: ${attempted.join(", ")})`);
-  }
-
-  const json = JSON.parse(text) as { protectionBypass?: Record<string, BypassEntry> };
-  const bypassEntries = (json.protectionBypass ?? {}) as Record<string, BypassEntry>;
-
-  let bestSecret: string | null = null;
-  let bestEntry: BypassEntry | null = null;
-
-  for (const [secret, entry] of Object.entries(bypassEntries)) {
-    if (!bestEntry) {
-      bestSecret = secret;
-      bestEntry = entry;
-      continue;
-    }
-
-    // Prefer integration-automation-bypass (native integration) over regular automation-bypass
-    if (
-      entry.scope === "integration-automation-bypass" &&
-      bestEntry.scope !== "integration-automation-bypass"
-    ) {
-      bestSecret = secret;
-      bestEntry = entry;
-      continue;
-    }
-
-    // If same scope, prefer newer
-    if (
-      entry.scope === bestEntry.scope &&
-      typeof entry.createdAt === "number" &&
-      typeof bestEntry.createdAt === "number" &&
-      entry.createdAt > bestEntry.createdAt
-    ) {
-      bestSecret = secret;
-      bestEntry = entry;
-    }
-  }
-
-  if (!bestSecret) return null;
-  return { secret: bestSecret, scope: bestEntry?.scope, createdAt: bestEntry?.createdAt };
+  const entry = bypassEntries[secret];
+  return { secret, scope: entry?.scope, createdAt: entry?.createdAt };
 }
 
 
