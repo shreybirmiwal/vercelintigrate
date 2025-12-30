@@ -5,6 +5,35 @@ export type VercelProject = {
   name: string;
 };
 
+export async function getProjectByIdOrName(opts: {
+  accessToken: string;
+  teamId?: string | null;
+  projectIdOrName: string;
+}): Promise<VercelProject | null> {
+  const url = new URL(
+    `https://api.vercel.com/v9/projects/${encodeURIComponent(opts.projectIdOrName)}`
+  );
+  if (opts.teamId) url.searchParams.set("teamId", opts.teamId);
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: {
+      authorization: `Bearer ${opts.accessToken}`,
+      accept: "application/json",
+    },
+  });
+
+  const text = await res.text();
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(`Failed to get project: ${res.status} ${res.statusText} ${text}`);
+  }
+
+  const json = JSON.parse(text) as { id?: unknown; name?: unknown };
+  if (typeof json.id !== "string" || typeof json.name !== "string") return null;
+  return { id: json.id, name: json.name };
+}
+
 export async function listProjects(opts: {
   accessToken: string;
   teamId?: string | null;

@@ -4,6 +4,7 @@ import { requireVercelAuth } from "@/lib/vercelAuth";
 import { FREE_PLAN } from "@/lib/vercelPlans";
 import { withRouteLogging } from "@/lib/requestLogging";
 import { generateProtectionBypass } from "@/lib/vercelProtectionBypass";
+import { getProjectByIdOrName, listProjects } from "@/lib/vercel";
 
 export const runtime = "nodejs";
 
@@ -11,6 +12,10 @@ type RouteContext = { params: Promise<{ installationId: string }> };
 
 function extractString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function getObj(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
 function maskToken(token: string) {
@@ -35,6 +40,8 @@ export const POST = withRouteLogging<RouteContext>(
   }
 
   const b = body as Record<string, unknown>;
+  const resourceObj = getObj(b.resource);
+  const projectObj = getObj(b.project) ?? getObj(resourceObj?.project);
 
   // Vercel can include different fields depending on the flow (Dashboard vs Deploy Button).
   const resourceId =
@@ -45,30 +52,85 @@ export const POST = withRouteLogging<RouteContext>(
 
   const name =
     extractString(b.name) ||
-    (typeof b.resource === "object" && b.resource
-      ? extractString((b.resource as Record<string, unknown>).name)
-      : null) ||
+    extractString(resourceObj?.name) ||
     `Resource ${resourceId.slice(-6)}`;
 
-  const projectId =
+  const projectIdFromPayload =
     extractString(b.projectId) ||
     extractString(b.project_id) ||
-    (typeof b.project === "object" && b.project
-      ? extractString((b.project as Record<string, unknown>).id)
-      : null) ||
+    extractString(resourceObj?.projectId) ||
+    extractString(resourceObj?.project_id) ||
+    extractString(projectObj?.id) ||
+    extractString(projectObj?.projectId) ||
+    extractString(projectObj?.project_id) ||
     null;
 
   const productId = extractString(b.productId) || extractString(b.product_id) || null;
 
+  // If the payload doesn't include a projectId (common for some Marketplace flows),
+  // try to resolve it via the Vercel API using the project name (resource name often matches).
+  let resolvedProjectId = projectIdFromPayload;
+  let resolvedVia: "payload" | "getProject" | "listProjects" | null = resolvedProjectId
+    ? "payload"
+    : null;
+
+  if (!resolvedProjectId && installation?.accessToken && name) {
+    try {
+      const direct = await getProjectByIdOrName({
+        accessToken: installation.accessToken,
+        teamId: installation.teamId ?? null,
+        projectIdOrName: name,
+      });
+      if (direct?.id) {
+        resolvedProjectId = direct.id;
+        resolvedVia = "getProject";
+      }
+    } catch (err) {
+      integrationStore.addEvent({
+        type: "project.resolve_failed",
+        installationId,
+        resourceId,
+        message: "getProjectByIdOrName failed",
+        data: { name, error: String(err) },
+      });
+    }
+  }
+
+  if (!resolvedProjectId && installation?.accessToken && name) {
+    try {
+      const projects = await listProjects({
+        accessToken: installation.accessToken,
+        teamId: installation.teamId ?? null,
+      });
+      const match = projects.find((p) => p.name === name);
+      if (match?.id) {
+        resolvedProjectId = match.id;
+        resolvedVia = "listProjects";
+      }
+    } catch (err) {
+      integrationStore.addEvent({
+        type: "project.resolve_failed",
+        installationId,
+        resourceId,
+        message: "listProjects failed",
+        data: { name, error: String(err) },
+      });
+    }
+  }
+
+  // As a final fallback, many Vercel endpoints accept {id-or-name}. If we still don't have an id,
+  // use the resource name as a project key.
+  const projectKey = resolvedProjectId ?? projectIdFromPayload ?? name;
+
   const existing = integrationStore.getResource(installationId, resourceId);
   const hasBypassForSameProject =
     Boolean(existing?.protectionBypass?.secret) &&
-    Boolean(projectId) &&
-    existing?.projectId === projectId;
+    Boolean(projectKey) &&
+    existing?.projectId === projectKey;
 
   const record = integrationStore.upsertResource(installationId, resourceId, {
     name,
-    projectId,
+    projectId: projectKey,
     productId,
     raw: body,
   });
@@ -78,22 +140,28 @@ export const POST = withRouteLogging<RouteContext>(
     installationId,
     resourceId: record.resourceId,
     message: `Resource provisioned: ${record.name ?? record.resourceId}`,
-    data: { projectId, productId },
+    data: {
+      projectId: projectKey,
+      projectIdFromPayload,
+      resolvedVia,
+      productId,
+      payloadKeys: Object.keys(b).sort(),
+    },
   });
 
   // Auto-generate a protection bypass token once we know which project this resource is connected to.
-  if (!hasBypassForSameProject && installation?.accessToken && projectId) {
+  if (!hasBypassForSameProject && installation?.accessToken && projectKey) {
     try {
       const result = await generateProtectionBypass({
         accessToken: installation.accessToken,
-        projectId,
+        projectId: projectKey,
         teamId: installation.teamId ?? null,
       });
 
       if (result?.secret) {
         integrationStore.upsertResource(installationId, resourceId, {
           name,
-          projectId,
+          projectId: projectKey,
           productId,
           raw: body,
           protectionBypass: {
@@ -110,7 +178,8 @@ export const POST = withRouteLogging<RouteContext>(
           resourceId,
           message: `Generated protection bypass (${result.scope ?? "unknown-scope"})`,
           data: {
-            projectId,
+            projectId: projectKey,
+            resolvedVia,
             scope: result.scope,
             createdAt: result.createdAt,
             secretMasked: maskToken(result.secret),
@@ -122,7 +191,7 @@ export const POST = withRouteLogging<RouteContext>(
           installationId,
           resourceId,
           message: "No protection bypass returned",
-          data: { projectId },
+          data: { projectId: projectKey, resolvedVia },
         });
       }
     } catch (err) {
@@ -131,9 +200,24 @@ export const POST = withRouteLogging<RouteContext>(
         installationId,
         resourceId,
         message: "Generate bypass failed",
-        data: { projectId, error: String(err) },
+        data: { projectId: projectKey, resolvedVia, error: String(err) },
       });
     }
+  } else if (!hasBypassForSameProject) {
+    integrationStore.addEvent({
+      type: "bypass.gen_skipped",
+      installationId,
+      resourceId,
+      message: "Bypass generation skipped",
+      data: {
+        hasAccessToken: Boolean(installation?.accessToken),
+        projectIdFromPayload,
+        resolvedProjectId,
+        resolvedVia,
+        projectKey,
+        name,
+      },
+    });
   }
 
   const metadata = (b.metadata ?? null) as unknown;
