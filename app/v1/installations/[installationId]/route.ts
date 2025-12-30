@@ -2,12 +2,15 @@ import { NextResponse } from "next/server";
 import { integrationStore } from "@/lib/integrationStore";
 import { requireVercelAuth } from "@/lib/vercelAuth";
 import { listProjects } from "@/lib/vercel";
+import { withRouteLogging } from "@/lib/requestLogging";
 
 export const runtime = "nodejs";
 
 type RouteContext = { params: Promise<{ installationId: string }> };
 
-export async function GET(request: Request, context: RouteContext) {
+const routeLabel = "v1/installations/[installationId]";
+
+export const GET = withRouteLogging<RouteContext>(routeLabel, async (request, context) => {
   const maybeAuth = requireVercelAuth(request);
   if (maybeAuth) return maybeAuth;
 
@@ -19,9 +22,9 @@ export async function GET(request: Request, context: RouteContext) {
 
   // Return the raw payload we stored on upsert. Vercel uses this endpoint to check existence.
   return NextResponse.json(installation.raw, { status: 200 });
-}
+});
 
-export async function PUT(request: Request, context: RouteContext) {
+export const PUT = withRouteLogging<RouteContext>(routeLabel, async (request, context) => {
   const maybeAuth = requireVercelAuth(request);
   if (maybeAuth) return maybeAuth;
 
@@ -73,42 +76,29 @@ export async function PUT(request: Request, context: RouteContext) {
   if (accessToken) {
     try {
       const projects = await listProjects({ accessToken, teamId });
-      console.log("[test-integration] installation upserted", {
-        installationId,
-        teamId,
-        configurationId,
-        projectCount: projects.length,
-      });
-
       integrationStore.addEvent({
         type: "vercel.projects.listed",
         installationId,
         message: `Listed projects: ${projects.length}`,
         data: { projectCount: projects.length },
       });
-    } catch (err) {
-      console.error("[test-integration] listProjects failed", err);
+    } catch {
       integrationStore.addEvent({
         type: "vercel.projects.list_failed",
         installationId,
         message: "listProjects failed",
-        data: { error: String(err) },
       });
     }
-  } else {
-    console.log("[test-integration] installation upserted (no access token)", {
-      installationId,
-      teamId,
-      configurationId,
-    });
   }
 
   // Marketplace API allows a 204 response here. Returning no body avoids strict schema
   // validation issues (e.g. billingPlan expecting an object).
   return new NextResponse(null, { status: 204 });
-}
+});
 
-export async function DELETE(request: Request, context: RouteContext) {
+export const DELETE = withRouteLogging<RouteContext>(
+  routeLabel,
+  async (request, context) => {
   const maybeAuth = requireVercelAuth(request);
   if (maybeAuth) return maybeAuth;
 
@@ -120,6 +110,7 @@ export async function DELETE(request: Request, context: RouteContext) {
     message: "Installation deleted",
   });
   return new NextResponse(null, { status: 204 });
-}
+  }
+);
 
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { integrationStore } from "@/lib/integrationStore";
 import { requireVercelAuth } from "@/lib/vercelAuth";
 import { FREE_PLAN } from "@/lib/vercelPlans";
+import { withRouteLogging } from "@/lib/requestLogging";
 
 export const runtime = "nodejs";
 
@@ -11,7 +12,11 @@ function extractString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-export async function POST(request: Request, context: RouteContext) {
+const routeLabel = "v1/installations/[installationId]/resources";
+
+export const POST = withRouteLogging<RouteContext>(
+  routeLabel,
+  async (request: Request, context: RouteContext) => {
   const maybeAuth = requireVercelAuth(request);
   if (maybeAuth) return maybeAuth;
 
@@ -54,12 +59,6 @@ export async function POST(request: Request, context: RouteContext) {
     raw: body,
   });
 
-  console.log("[test-integration] resource provisioned", {
-    installationId,
-    resourceId: record.resourceId,
-    name: record.name,
-  });
-
   integrationStore.addEvent({
     type: "resource.provisioned",
     installationId,
@@ -84,7 +83,8 @@ export async function POST(request: Request, context: RouteContext) {
     },
     { status: 201 }
   );
-}
+  }
+);
 
 
 
