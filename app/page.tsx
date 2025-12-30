@@ -31,12 +31,13 @@ export default function Home() {
               .
             </li>
             <li>
-              Install the integration (“Add Integration”) and watch your logs for:
+              Install the integration (“Add Integration”) and watch your logs for:{" "}
               <span className="font-medium"> installation upserted</span>.
             </li>
             <li>
-              Add a project/resource to the integration and watch logs for:
-              <span className="font-medium"> resource provisioned</span>.
+              Connect it to a project (add a resource) and watch your logs for:{" "}
+              <span className="font-medium"> resource provisioned</span> and{" "}
+              <span className="font-medium"> bypass generated</span>.
             </li>
           </ol>
         </div>
@@ -46,7 +47,7 @@ export default function Home() {
             className="inline-flex h-11 items-center justify-center rounded-full border border-black/10 px-5 text-sm font-medium hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
             href="/admin"
           >
-            Admin (local state)
+            Viewer (local state)
           </a>
           <a
             className="inline-flex h-11 items-center justify-center rounded-full bg-zinc-900 px-5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-50 dark:text-black dark:hover:bg-zinc-200"

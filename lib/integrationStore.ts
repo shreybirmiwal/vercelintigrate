@@ -15,6 +15,12 @@ export type StoredResource = {
   name?: string | null;
   projectId?: string | null;
   productId?: string | null;
+  protectionBypass?: {
+    secret: string;
+    scope?: string;
+    createdAt?: number;
+    generatedAt: string;
+  } | null;
   raw: unknown;
   createdAt: string;
   updatedAt: string;

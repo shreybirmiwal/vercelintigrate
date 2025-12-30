@@ -1,5 +1,4 @@
 import { integrationStore } from "@/lib/integrationStore";
-import { generateProtectionBypass } from "@/lib/vercelProtectionBypass";
 
 function maskToken(token: string) {
   if (token.length <= 10) return "********";
@@ -7,48 +6,6 @@ function maskToken(token: string) {
 }
 
 export default async function AdminPage() {
-  async function generateBypassAction(formData: FormData) {
-    "use server";
-
-    const installationId = String(formData.get("installationId") ?? "");
-    const projectId = String(formData.get("projectId") ?? "");
-
-    const installation = integrationStore.getInstallation(installationId);
-    if (!installation?.accessToken) {
-      integrationStore.addEvent({
-        type: "bypass.generate_failed",
-        installationId,
-        message: "No access token stored for installation",
-        data: { projectId },
-      });
-      return;
-    }
-
-    try {
-      const result = await generateProtectionBypass({
-        accessToken: installation.accessToken,
-        projectId,
-        teamId: installation.teamId ?? null,
-      });
-
-      integrationStore.addEvent({
-        type: "bypass.generated",
-        installationId,
-        message: result
-          ? `Generated protection bypass (${result.scope ?? "unknown-scope"})`
-          : "No protection bypass returned",
-        data: result ? { projectId, ...result, secretMasked: maskToken(result.secret) } : { projectId },
-      });
-    } catch (err) {
-      integrationStore.addEvent({
-        type: "bypass.generate_failed",
-        installationId,
-        message: "Generate bypass failed",
-        data: { projectId, error: String(err) },
-      });
-    }
-  }
-
   const installations = integrationStore.listInstallations();
   const events = integrationStore.listEvents(100);
 
@@ -74,35 +31,6 @@ export default async function AdminPage() {
             </span>
           </div>
         </header>
-
-        <section className="rounded-xl border border-black/10 bg-white p-5 dark:border-white/15 dark:bg-white/5">
-          <h2 className="text-lg font-medium">Generate protection bypass token</h2>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            Uses the stored installation access token to request a bypass secret for a Vercel project.
-          </p>
-
-          <form action={generateBypassAction} className="mt-4 flex flex-col gap-3 sm:flex-row">
-            <input
-              className="h-10 flex-1 rounded-lg border border-black/10 bg-transparent px-3 text-sm dark:border-white/15"
-              name="installationId"
-              placeholder="installationId (icfg_...)"
-              required
-            />
-            <input
-              className="h-10 flex-1 rounded-lg border border-black/10 bg-transparent px-3 text-sm dark:border-white/15"
-              name="projectId"
-              placeholder="projectId (prj_...)"
-              required
-            />
-            <button className="h-10 rounded-lg bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-50 dark:text-black dark:hover:bg-zinc-200">
-              Generate
-            </button>
-          </form>
-
-          <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
-            Note: endpoint path may differ across Vercel API versions. If it fails, the error will show up in Events.
-          </p>
-        </section>
 
         <section className="rounded-xl border border-black/10 bg-white p-5 dark:border-white/15 dark:bg-white/5">
           <h2 className="text-lg font-medium">Installations</h2>
@@ -152,6 +80,19 @@ export default async function AdminPage() {
                                 resourceId={r.resourceId} projectId={r.projectId ?? "?"}
                               </span>
                             </summary>
+                            {r.protectionBypass?.secret ? (
+                              <div className="mt-3 rounded-lg bg-black/5 p-3 text-xs text-zinc-700 dark:bg-white/10 dark:text-zinc-200">
+                                <div>
+                                  protectionBypass: {maskToken(r.protectionBypass.secret)}
+                                  {r.protectionBypass.scope
+                                    ? ` · ${r.protectionBypass.scope}`
+                                    : ""}
+                                </div>
+                                <div className="mt-1 text-zinc-500 dark:text-zinc-400">
+                                  generatedAt: {r.protectionBypass.generatedAt}
+                                </div>
+                              </div>
+                            ) : null}
                             <pre className="mt-3 overflow-auto rounded-lg bg-black/5 p-3 text-xs dark:bg-white/10">
                               {JSON.stringify(r.raw, null, 2)}
                             </pre>
