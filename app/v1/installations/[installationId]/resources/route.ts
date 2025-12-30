@@ -37,8 +37,20 @@ export async function POST(request: Request, context: RouteContext) {
       : null) ||
     `Resource ${resourceId.slice(-6)}`;
 
+  const projectId =
+    extractString(b.projectId) ||
+    extractString(b.project_id) ||
+    (typeof b.project === "object" && b.project
+      ? extractString((b.project as Record<string, unknown>).id)
+      : null) ||
+    null;
+
+  const productId = extractString(b.productId) || extractString(b.product_id) || null;
+
   const record = integrationStore.upsertResource(installationId, resourceId, {
     name,
+    projectId,
+    productId,
     raw: body,
   });
 
@@ -48,7 +60,14 @@ export async function POST(request: Request, context: RouteContext) {
     name: record.name,
   });
 
-  const productId = extractString(b.productId) || extractString(b.product_id);
+  integrationStore.addEvent({
+    type: "resource.provisioned",
+    installationId,
+    resourceId: record.resourceId,
+    message: `Resource provisioned: ${record.name ?? record.resourceId}`,
+    data: { projectId, productId },
+  });
+
   const metadata = (b.metadata ?? null) as unknown;
 
   // Return a Vercel-shaped provisioning response.

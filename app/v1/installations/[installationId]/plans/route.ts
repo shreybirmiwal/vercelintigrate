@@ -12,13 +12,14 @@ type RouteContext = { params: Promise<{ installationId: string }> };
  * https://vercel.com/docs/integrations/create-integration/marketplace-api/reference
  */
 export async function GET(request: Request, context: RouteContext) {
-  const maybeAuth = requireVercelAuth(request);
-  if (maybeAuth) return maybeAuth;
+    const maybeAuth = requireVercelAuth(request);
+    if (maybeAuth) return maybeAuth;
 
-  const { installationId } = await context.params;
-  console.log("[test-integration] GET /plans", { installationId });
+    const { installationId } = await context.params;
+    console.log("[test-integration] GET /plans", { installationId });
 
-  return NextResponse.json(getPlansResponse(), { status: 200 });
+    return NextResponse.json(getPlansResponse(), { status: 200 });
 }
+
 
 

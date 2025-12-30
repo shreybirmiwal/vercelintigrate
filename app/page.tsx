@@ -43,6 +43,12 @@ export default function Home() {
 
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
           <a
+            className="inline-flex h-11 items-center justify-center rounded-full border border-black/10 px-5 text-sm font-medium hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
+            href="/admin"
+          >
+            Admin (local state)
+          </a>
+          <a
             className="inline-flex h-11 items-center justify-center rounded-full bg-zinc-900 px-5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-50 dark:text-black dark:hover:bg-zinc-200"
             href="https://vercel.com/docs/integrations/create-integration/marketplace-api/reference"
             target="_blank"

@@ -13,18 +13,35 @@ export type StoredResource = {
   installationId: string;
   resourceId: string;
   name?: string | null;
+  projectId?: string | null;
+  productId?: string | null;
   raw: unknown;
   createdAt: string;
   updatedAt: string;
 };
 
+export type StoredEvent = {
+  id: string;
+  type: string;
+  at: string;
+  message?: string;
+  installationId?: string;
+  resourceId?: string;
+  data?: unknown;
+};
+
 type StoreShape = {
   installations: Map<string, StoredInstallation>;
   resourcesByInstallation: Map<string, Map<string, StoredResource>>;
+  events: StoredEvent[];
 };
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+function randomId(prefix: string) {
+  return `${prefix}_${Math.random().toString(16).slice(2)}`;
 }
 
 function getGlobalStore(): StoreShape {
@@ -33,14 +50,24 @@ function getGlobalStore(): StoreShape {
     g.__morphVercelStore = {
       installations: new Map(),
       resourcesByInstallation: new Map(),
+      events: [],
     };
   }
   return g.__morphVercelStore;
 }
 
+function sortByUpdatedAtDesc<T extends { updatedAt: string }>(a: T, b: T) {
+  return b.updatedAt.localeCompare(a.updatedAt);
+}
+
 export const integrationStore = {
+  // --- Installations ---
   getInstallation(installationId: string): StoredInstallation | undefined {
     return getGlobalStore().installations.get(installationId);
+  },
+
+  listInstallations(): StoredInstallation[] {
+    return Array.from(getGlobalStore().installations.values()).sort(sortByUpdatedAtDesc);
   },
 
   upsertInstallation(
@@ -67,13 +94,23 @@ export const integrationStore = {
     store.resourcesByInstallation.delete(installationId);
   },
 
+  // --- Resources ---
+  getResource(installationId: string, resourceId: string): StoredResource | undefined {
+    const store = getGlobalStore();
+    return store.resourcesByInstallation.get(installationId)?.get(resourceId);
+  },
+
+  listResources(installationId: string): StoredResource[] {
+    const store = getGlobalStore();
+    const resources = store.resourcesByInstallation.get(installationId);
+    if (!resources) return [];
+    return Array.from(resources.values()).sort(sortByUpdatedAtDesc);
+  },
+
   upsertResource(
     installationId: string,
     resourceId: string,
-    patch: Omit<
-      StoredResource,
-      "installationId" | "resourceId" | "createdAt" | "updatedAt"
-    >
+    patch: Omit<StoredResource, "installationId" | "resourceId" | "createdAt" | "updatedAt">
   ): StoredResource {
     const store = getGlobalStore();
     const resources =
@@ -94,6 +131,27 @@ export const integrationStore = {
     };
     resources.set(resourceId, record);
     return record;
+  },
+
+  // --- Events ---
+  addEvent(event: Omit<StoredEvent, "id" | "at"> & { at?: string }): StoredEvent {
+    const store = getGlobalStore();
+    const record: StoredEvent = {
+      id: randomId("evt"),
+      at: event.at ?? nowIso(),
+      ...event,
+    };
+
+    store.events.unshift(record);
+    // cap to keep memory bounded in dev
+    if (store.events.length > 200) store.events.length = 200;
+
+    return record;
+  },
+
+  listEvents(limit = 100): StoredEvent[] {
+    const store = getGlobalStore();
+    return store.events.slice(0, Math.max(0, limit));
   },
 };
 

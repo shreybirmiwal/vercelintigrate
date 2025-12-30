@@ -62,6 +62,13 @@ export async function PUT(request: Request, context: RouteContext) {
     raw: body,
   });
 
+  integrationStore.addEvent({
+    type: "installation.upserted",
+    installationId,
+    message: accessToken ? "Installation upserted (token present)" : "Installation upserted (no token)",
+    data: { teamId, configurationId, hasAccessToken: Boolean(accessToken) },
+  });
+
   // Optional: demonstrate calling Vercel API using the installation token.
   if (accessToken) {
     try {
@@ -72,8 +79,21 @@ export async function PUT(request: Request, context: RouteContext) {
         configurationId,
         projectCount: projects.length,
       });
+
+      integrationStore.addEvent({
+        type: "vercel.projects.listed",
+        installationId,
+        message: `Listed projects: ${projects.length}`,
+        data: { projectCount: projects.length },
+      });
     } catch (err) {
       console.error("[test-integration] listProjects failed", err);
+      integrationStore.addEvent({
+        type: "vercel.projects.list_failed",
+        installationId,
+        message: "listProjects failed",
+        data: { error: String(err) },
+      });
     }
   } else {
     console.log("[test-integration] installation upserted (no access token)", {
@@ -94,6 +114,11 @@ export async function DELETE(request: Request, context: RouteContext) {
 
   const { installationId } = await context.params;
   integrationStore.deleteInstallation(installationId);
+  integrationStore.addEvent({
+    type: "installation.deleted",
+    installationId,
+    message: "Installation deleted",
+  });
   return new NextResponse(null, { status: 204 });
 }
 
