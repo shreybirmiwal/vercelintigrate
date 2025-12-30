@@ -54,7 +54,7 @@ export async function PUT(request: Request, context: RouteContext) {
 
   const billingPlan = (b.billingPlan ?? b.billing_plan ?? null) as unknown;
 
-  const record = integrationStore.upsertInstallation(installationId, {
+  integrationStore.upsertInstallation(installationId, {
     teamId,
     configurationId,
     accessToken,
@@ -83,16 +83,9 @@ export async function PUT(request: Request, context: RouteContext) {
     });
   }
 
-  // Return 200 with the stored installation (shape is partner-defined).
-  return NextResponse.json(
-    {
-      installationId: record.installationId,
-      teamId: record.teamId,
-      configurationId: record.configurationId,
-      billingPlan: record.billingPlan ?? null,
-    },
-    { status: 200 }
-  );
+  // Marketplace API allows a 204 response here. Returning no body avoids strict schema
+  // validation issues (e.g. billingPlan expecting an object).
+  return new NextResponse(null, { status: 204 });
 }
 
 export async function DELETE(request: Request, context: RouteContext) {
