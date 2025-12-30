@@ -36,9 +36,17 @@ export const PUT = withRouteLogging<RouteContext>(routeLabel, async (request, co
 
   const b = body as Record<string, unknown>;
 
+  const account =
+    typeof b.account === "object" && b.account ? (b.account as Record<string, unknown>) : null;
+
   const teamId =
     (typeof b.teamId === "string" && b.teamId) ||
     (typeof b.team_id === "string" && b.team_id) ||
+    (typeof b.accountId === "string" && b.accountId) ||
+    (typeof b.account_id === "string" && b.account_id) ||
+    (typeof account?.teamId === "string" && (account.teamId as string)) ||
+    (typeof account?.team_id === "string" && (account.team_id as string)) ||
+    (typeof account?.id === "string" && (account.id as string)) ||
     null;
 
   const configurationId =

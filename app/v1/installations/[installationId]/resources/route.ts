@@ -70,7 +70,7 @@ export const POST = withRouteLogging<RouteContext>(
   // If the payload doesn't include a projectId (common for some Marketplace flows),
   // try to resolve it via the Vercel API using the project name (resource name often matches).
   let resolvedProjectId = projectIdFromPayload;
-  let resolvedVia: "payload" | "getProject" | "listProjects" | null = resolvedProjectId
+  let resolvedVia: "payload" | "getProject" | "listProjects" | "name_fallback" | null = resolvedProjectId
     ? "payload"
     : null;
 
@@ -121,6 +121,9 @@ export const POST = withRouteLogging<RouteContext>(
   // As a final fallback, many Vercel endpoints accept {id-or-name}. If we still don't have an id,
   // use the resource name as a project key.
   const projectKey = resolvedProjectId ?? projectIdFromPayload ?? name;
+  if (!resolvedVia && projectKey && projectKey === name) {
+    resolvedVia = "name_fallback";
+  }
 
   const existing = integrationStore.getResource(installationId, resourceId);
   const hasBypassForSameProject =
@@ -200,7 +203,12 @@ export const POST = withRouteLogging<RouteContext>(
         installationId,
         resourceId,
         message: "Generate bypass failed",
-        data: { projectId: projectKey, resolvedVia, error: String(err) },
+        data: {
+          projectId: projectKey,
+          resolvedVia,
+          teamId: installation?.teamId ?? null,
+          error: String(err),
+        },
       });
     }
   } else if (!hasBypassForSameProject) {
