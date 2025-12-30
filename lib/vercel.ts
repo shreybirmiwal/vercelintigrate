@@ -3,7 +3,49 @@
 export type VercelProject = {
   id: string;
   name: string;
+  link?: { org?: string; repo?: string };
 };
+
+export type VercelTeam = {
+  id: string;
+  slug?: string;
+  name?: string;
+};
+
+function isNotNull<T>(value: T | null): value is T {
+  return value !== null;
+}
+
+export async function listTeams(opts: { accessToken: string }): Promise<VercelTeam[]> {
+  const url = new URL("https://api.vercel.com/v2/teams");
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: {
+      authorization: `Bearer ${opts.accessToken}`,
+      accept: "application/json",
+    },
+  });
+
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Failed to list teams: ${res.status} ${res.statusText} ${text}`);
+  }
+
+  const json = JSON.parse(text) as { teams?: unknown[] };
+  const teams = Array.isArray(json.teams) ? json.teams : [];
+
+  return teams
+    .map((t) => {
+      const team = t as { id?: unknown; slug?: unknown; name?: unknown };
+      if (typeof team.id !== "string") return null;
+      const rec: VercelTeam = { id: team.id };
+      if (typeof team.slug === "string") rec.slug = team.slug;
+      if (typeof team.name === "string") rec.name = team.name;
+      return rec;
+    })
+    .filter((t): t is VercelTeam => Boolean(t));
+}
 
 export async function getProjectByIdOrName(opts: {
   accessToken: string;
@@ -29,9 +71,16 @@ export async function getProjectByIdOrName(opts: {
     throw new Error(`Failed to get project: ${res.status} ${res.statusText} ${text}`);
   }
 
-  const json = JSON.parse(text) as { id?: unknown; name?: unknown };
+  const json = JSON.parse(text) as { id?: unknown; name?: unknown; link?: unknown };
   if (typeof json.id !== "string" || typeof json.name !== "string") return null;
-  return { id: json.id, name: json.name };
+  const linkObj = json.link && typeof json.link === "object" ? (json.link as any) : null;
+  const link = linkObj
+    ? {
+        org: typeof linkObj.org === "string" ? linkObj.org : undefined,
+        repo: typeof linkObj.repo === "string" ? linkObj.repo : undefined,
+      }
+    : undefined;
+  return { id: json.id, name: json.name, ...(link ? { link } : {}) };
 }
 
 export async function listProjects(opts: {
@@ -61,13 +110,54 @@ export async function listProjects(opts: {
 
   return projects
     .map((p) => {
-      const project = p as { id?: unknown; name?: unknown };
+      const project = p as { id?: unknown; name?: unknown; link?: unknown };
       if (typeof project.id !== "string" || typeof project.name !== "string") {
         return null;
       }
-      return { id: project.id, name: project.name } satisfies VercelProject;
+      const linkObj = project.link && typeof project.link === "object" ? (project.link as any) : null;
+      const link = linkObj
+        ? {
+            org: typeof linkObj.org === "string" ? linkObj.org : undefined,
+            repo: typeof linkObj.repo === "string" ? linkObj.repo : undefined,
+          }
+        : undefined;
+      return { id: project.id, name: project.name, ...(link ? { link } : {}) } as VercelProject;
     })
-    .filter((p): p is VercelProject => Boolean(p));
+    .filter(isNotNull);
+}
+
+export async function listProjectsAcrossScopes(opts: {
+  accessToken: string;
+  preferredTeamId?: string | null;
+}): Promise<{ projects: VercelProject[]; teamIdsTried: Array<string | null> }> {
+  const seen = new Map<string, VercelProject>();
+  const teamIdsTried: Array<string | null> = [];
+
+  async function addFrom(teamId: string | null) {
+    teamIdsTried.push(teamId);
+    const projects = await listProjects({ accessToken: opts.accessToken, teamId });
+    for (const p of projects) {
+      if (!seen.has(p.id)) seen.set(p.id, p);
+    }
+  }
+
+  // Prefer the installation teamId (if present)
+  if (opts.preferredTeamId) {
+    await addFrom(opts.preferredTeamId);
+  }
+
+  // Also include personal scope
+  await addFrom(null);
+
+  // And any teams accessible to this token
+  const teams = await listTeams({ accessToken: opts.accessToken });
+  for (const t of teams) {
+    if (t.id && t.id !== opts.preferredTeamId) {
+      await addFrom(t.id);
+    }
+  }
+
+  return { projects: Array.from(seen.values()), teamIdsTried };
 }
 
 

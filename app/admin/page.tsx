@@ -1,4 +1,6 @@
 import { integrationStore } from "@/lib/integrationStore";
+import { listProjectsAcrossScopes } from "@/lib/vercel";
+import { generateProtectionBypass } from "@/lib/vercelProtectionBypass";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +10,127 @@ function maskToken(token: string) {
 }
 
 export default async function AdminPage() {
+  async function syncProjectsAndBypassAction(formData: FormData) {
+    "use server";
+
+    const installationId = String(formData.get("installationId") ?? "");
+    const installation = integrationStore.getInstallation(installationId);
+    if (!installation?.accessToken) {
+      integrationStore.addEvent({
+        type: "sync.skipped",
+        installationId,
+        message: "No access token stored for installation",
+      });
+      return;
+    }
+
+    integrationStore.addEvent({
+      type: "sync.started",
+      installationId,
+      message: "Sync projects + generate bypass started",
+    });
+
+    let projectsCount = 0;
+    try {
+      const { projects, teamIdsTried } = await listProjectsAcrossScopes({
+        accessToken: installation.accessToken,
+        preferredTeamId: installation.teamId ?? null,
+      });
+      projectsCount = projects.length;
+
+      integrationStore.addEvent({
+        type: "sync.projects_listed",
+        installationId,
+        message: `Found ${projects.length} projects`,
+        data: { teamIdsTried, count: projects.length },
+      });
+
+      for (const p of projects) {
+        const resourceId = `morph-${p.id}`;
+        const existing = integrationStore.getResource(installationId, resourceId);
+
+        // Upsert the resource for this project
+        integrationStore.upsertResource(installationId, resourceId, {
+          name: p.name,
+          projectId: p.id,
+          productId: existing?.productId ?? null,
+          raw: {
+            source: "sync",
+            project: p,
+          },
+          protectionBypass: existing?.protectionBypass ?? null,
+        });
+
+        // Generate bypass if missing
+        if (!existing?.protectionBypass?.secret) {
+          try {
+            const result = await generateProtectionBypass({
+              accessToken: installation.accessToken,
+              projectId: p.id,
+              teamId: installation.teamId ?? null,
+            });
+
+            if (result?.secret) {
+              integrationStore.upsertResource(installationId, resourceId, {
+                name: p.name,
+                projectId: p.id,
+                productId: existing?.productId ?? null,
+                raw: {
+                  source: "sync",
+                  project: p,
+                },
+                protectionBypass: {
+                  secret: result.secret,
+                  scope: result.scope,
+                  createdAt: result.createdAt,
+                  generatedAt: new Date().toISOString(),
+                },
+              });
+
+              integrationStore.addEvent({
+                type: "bypass.gen",
+                installationId,
+                resourceId,
+                message: `Generated protection bypass for ${p.name}`,
+                data: { projectId: p.id, scope: result.scope, secretMasked: maskToken(result.secret) },
+              });
+            } else {
+              integrationStore.addEvent({
+                type: "bypass.gen_empty",
+                installationId,
+                resourceId,
+                message: `No protection bypass returned for ${p.name}`,
+                data: { projectId: p.id },
+              });
+            }
+          } catch (err) {
+            integrationStore.addEvent({
+              type: "bypass.gen_failed",
+              installationId,
+              resourceId,
+              message: `Generate bypass failed for ${p.name}`,
+              data: { projectId: p.id, error: String(err) },
+            });
+          }
+        }
+      }
+    } catch (err) {
+      integrationStore.addEvent({
+        type: "sync.failed",
+        installationId,
+        message: "Sync projects failed",
+        data: { error: String(err) },
+      });
+      return;
+    }
+
+    integrationStore.addEvent({
+      type: "sync.completed",
+      installationId,
+      message: `Sync completed (${projectsCount} projects)`,
+    });
+  }
+
   const installations = integrationStore.listInstallations();
   const events = integrationStore.listEvents(100);
 
@@ -51,6 +174,14 @@ export default async function AdminPage() {
                       teamId={inst.teamId ?? "null"} token={inst.accessToken ? "yes" : "no"}
                     </span>
                   </summary>
+
+                  <form action={syncProjectsAndBypassAction} className="mt-3">
+                    <input type="hidden" name="installationId" value={inst.installationId} />
+                    <button className="h-9 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-zinc-50 dark:text-black dark:hover:bg-zinc-200">
+                      Sync projects & generate bypass tokens
+                    </button>
+                  </form>
+
                   <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
                     <div className="text-xs text-zinc-600 dark:text-zinc-400">
                       <div>createdAt: {inst.createdAt}</div>
