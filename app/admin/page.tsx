@@ -200,6 +200,10 @@ export default async function AdminPage() {
                     </button>
                   </form>
 
+                  <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+                    Lists projects for <span className="font-medium">teamId</span> (if known) and personal scope.
+                  </p>
+
                   {lastSyncError(inst.installationId) ? (
                     <div className="mt-2 rounded-lg bg-red-50 p-3 text-xs text-red-800 dark:bg-red-950/30 dark:text-red-200">
                       <div className="font-medium">Last sync error</div>

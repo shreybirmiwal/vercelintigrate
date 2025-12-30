@@ -160,20 +160,6 @@ export async function listProjectsAcrossScopes(opts: {
   // Also include personal scope
   await addFrom(null);
 
-  // And any teams accessible to this token
-  let teams: VercelTeam[] = [];
-  try {
-    teams = await listTeams({ accessToken: opts.accessToken });
-  } catch (err) {
-    errors.push({ stage: "listTeams", teamId: null, error: String(err) });
-  }
-
-  for (const t of teams) {
-    if (t.id && t.id !== opts.preferredTeamId) {
-      await addFrom(t.id);
-    }
-  }
-
   return { projects: Array.from(seen.values()), teamIdsTried, errors };
 }
 
