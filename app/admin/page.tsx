@@ -14,6 +14,8 @@ export default async function AdminPage() {
     "use server";
 
     const installationId = String(formData.get("installationId") ?? "");
+    const teamIdOverrideRaw = String(formData.get("teamId") ?? "").trim();
+    const teamIdOverride = teamIdOverrideRaw.length > 0 ? teamIdOverrideRaw : null;
     console.log(`[test-integration] ACTION syncProjectsAndBypassAction clicked inst=${installationId}`);
 
     const installation = integrationStore.getInstallation(installationId);
@@ -26,6 +28,24 @@ export default async function AdminPage() {
       return;
     }
 
+    // Allow manual teamId override (Marketplace tokens often can't list teams).
+    if (teamIdOverride && teamIdOverride !== (installation.teamId ?? null)) {
+      integrationStore.upsertInstallation(installationId, {
+        teamId: teamIdOverride,
+        configurationId: installation.configurationId ?? null,
+        accessToken: installation.accessToken ?? null,
+        billingPlan: installation.billingPlan,
+        raw: installation.raw,
+      });
+      integrationStore.addEvent({
+        type: "sync.teamid_set",
+        installationId,
+        message: `Set teamId override: ${teamIdOverride}`,
+      });
+    }
+
+    const effectiveTeamId = teamIdOverride ?? installation.teamId ?? null;
+
     integrationStore.addEvent({
       type: "sync.started",
       installationId,
@@ -36,7 +56,7 @@ export default async function AdminPage() {
     try {
       const { projects, teamIdsTried, errors } = await listProjectsAcrossScopes({
         accessToken: installation.accessToken,
-        preferredTeamId: installation.teamId ?? null,
+        preferredTeamId: effectiveTeamId,
       });
       projectsCount = projects.length;
 
@@ -78,7 +98,7 @@ export default async function AdminPage() {
             const result = await generateProtectionBypass({
               accessToken: installation.accessToken,
               projectId: p.id,
-              teamId: installation.teamId ?? null,
+              teamId: effectiveTeamId,
             });
 
             if (result?.secret) {
@@ -115,12 +135,14 @@ export default async function AdminPage() {
               });
             }
           } catch (err) {
+            const errStr = String(err);
+            console.error(`[test-integration] bypass.gen_failed inst=${installationId} project=${p.id}`, errStr);
             integrationStore.addEvent({
               type: "bypass.gen_failed",
               installationId,
               resourceId,
-              message: `Generate bypass failed for ${p.name}`,
-              data: { projectId: p.id, error: String(err) },
+              message: `Generate bypass failed for ${p.name}: ${errStr.slice(0, 140)}`,
+              data: { projectId: p.id, teamId: effectiveTeamId, error: errStr },
             });
           }
         }
@@ -195,9 +217,17 @@ export default async function AdminPage() {
 
                   <form action={syncProjectsAndBypassAction} className="mt-3">
                     <input type="hidden" name="installationId" value={inst.installationId} />
-                    <button className="h-9 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-zinc-50 dark:text-black dark:hover:bg-zinc-200">
-                      Sync projects & generate bypass tokens
-                    </button>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <input
+                        className="h-9 w-full rounded-lg border border-black/10 bg-transparent px-3 text-xs dark:border-white/15 sm:w-72"
+                        name="teamId"
+                        defaultValue={inst.teamId ?? ""}
+                        placeholder="teamId override (team_...)"
+                      />
+                      <button className="h-9 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-zinc-50 dark:text-black dark:hover:bg-zinc-200">
+                        Sync projects & generate bypass tokens
+                      </button>
+                    </div>
                   </form>
 
                   <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
