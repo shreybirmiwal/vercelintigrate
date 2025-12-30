@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { integrationStore } from "@/lib/integrationStore";
 import { requireVercelAuth } from "@/lib/vercelAuth";
+import { FREE_PLAN } from "@/lib/vercelPlans";
 
 export const runtime = "nodejs";
 
@@ -47,15 +48,22 @@ export async function POST(request: Request, context: RouteContext) {
     name: record.name,
   });
 
-  // Minimal response. Real integrations should include secrets + billing plan details as needed.
+  const productId = extractString(b.productId) || extractString(b.product_id);
+  const metadata = (b.metadata ?? null) as unknown;
+
+  // Return a Vercel-shaped provisioning response.
+  // (Vercel may validate billingPlan + secrets in Marketplace flows.)
   return NextResponse.json(
     {
       id: record.resourceId,
+      ...(productId ? { productId } : {}),
+      billingPlan: FREE_PLAN,
       name: record.name,
       status: "ready",
+      ...(metadata && typeof metadata === "object" ? { metadata } : {}),
       secrets: [],
     },
-    { status: 200 }
+    { status: 201 }
   );
 }
 

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 
 function isAllowedNextUrl(nextParam: string | undefined): string | null {
   if (!nextParam) return null;
@@ -41,12 +42,12 @@ export default async function ConnectedPage({
           Setup completed. You can now return to Vercel to finish the installation.
         </p>
         <div className="mt-8">
-          <a
+          <Link
             className="inline-flex h-11 items-center justify-center rounded-full border border-black/10 px-5 text-sm font-medium hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
             href="/"
           >
             Back home
-          </a>
+          </Link>
         </div>
       </main>
     </div>
