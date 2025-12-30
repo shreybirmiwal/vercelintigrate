@@ -1,13 +1,44 @@
-export default function ConnectedPage() {
+import { redirect } from "next/navigation";
+
+function isAllowedNextUrl(nextParam: string | undefined): string | null {
+  if (!nextParam) return null;
+  try {
+    const url = new URL(nextParam);
+    if (url.hostname === "vercel.com" || url.hostname.endsWith(".vercel.com")) {
+      return url.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export default async function ConnectedPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = searchParams ? await searchParams : undefined;
+  const nextRaw = sp?.next;
+  const next =
+    typeof nextRaw === "string"
+      ? isAllowedNextUrl(nextRaw)
+      : Array.isArray(nextRaw)
+        ? isAllowedNextUrl(nextRaw[0])
+        : null;
+
+  // If Vercel provided a `next` URL, redirect back to Vercel to close the popup
+  // and finalize the installation flow.
+  if (next) {
+    redirect(next);
+  }
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
       <main className="w-full max-w-xl px-6 py-16 text-center text-zinc-900 dark:text-zinc-50">
         <h1 className="text-3xl font-semibold tracking-tight">Connected</h1>
         <p className="mt-3 text-zinc-600 dark:text-zinc-400">
-          Your integration callback completed. Check your deployment logs for:
-          <br />
-          <span className="font-medium">connected</span> +{" "}
-          <span className="font-medium">projects</span>.
+          Setup completed. You can now return to Vercel to finish the installation.
         </p>
         <div className="mt-8">
           <a

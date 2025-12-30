@@ -34,7 +34,10 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const nextParam = url.searchParams.get("next");
 
-  const to = safeNextUrl(url.origin, nextParam) ?? new URL("/connected", url.origin);
+  const connected = new URL("/connected", url.origin);
+  // Preserve the `next` param so /connected can show a "Return to Vercel" button.
+  if (nextParam) connected.searchParams.set("next", nextParam);
+  const to = safeNextUrl(url.origin, nextParam) ?? connected;
 
   console.log("[test-integration] callback redirect", {
     hasCode: Boolean(url.searchParams.get("code")),
